@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+*.py[cod]
+init/01-sakila-schema.sql
+init/02-sakila-data.sql

@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "store-mysql-ro": {
+      "command": "./.venv/bin/python",
+      "args": ["mcp_mysql_ro.py"],
+      "env": {
+        "DB_HOST": "127.0.0.1",
+        "DB_PORT": "3306",
+        "DB_NAME": "sakila",
+        "DB_RO_USER": "agent_ro",
+        "DB_RO_PASS": "ro_pass"
+      }
+    }
+  }
+}

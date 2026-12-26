@@ -1,0 +1,16 @@
+{
+  "servers": {
+    "store-mysql-ro": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": ["${workspaceFolder}/mcp_mysql_ro.py"],
+      "env": {
+        "DB_HOST": "127.0.0.1",
+        "DB_PORT": "3306",
+        "DB_NAME": "sakila",
+        "DB_RO_USER": "agent_ro",
+        "DB_RO_PASS": "ro_pass"
+      }
+    }
+  }
+}
