@@ -2,15 +2,14 @@ import os
 import pymysql
 from mcp.server.mcpserver import MCPServer
 
+from sql_guard import read_only_sql
+
 mcp = MCPServer("store-mysql-ro")
-ALLOWED = ("SELECT", "SHOW", "EXPLAIN", "DESCRIBE")
 
 @mcp.tool()
 def query_ro(sql: str) -> list[dict]:
     """Requête SQL en lecture seule sur sakila (max 100 lignes, timeout 3s)."""
-    clean = sql.strip().rstrip(";")
-    if not clean.upper().startswith(ALLOWED) or ";" in clean:
-        raise ValueError("Requête unique SELECT/SHOW/EXPLAIN/DESCRIBE uniquement.")
+    safe_sql = read_only_sql(sql)
 
     conn = pymysql.connect(
         host=os.environ.get("DB_HOST", "127.0.0.1"),
@@ -25,7 +24,7 @@ def query_ro(sql: str) -> list[dict]:
     with conn, conn.cursor() as cur:
         cur.execute("SET SESSION TRANSACTION READ ONLY")
         cur.execute("SET SESSION max_execution_time = 3000")
-        cur.execute(clean)
+        cur.execute(safe_sql)
         return cur.fetchmany(100)
 
 if __name__ == "__main__":
