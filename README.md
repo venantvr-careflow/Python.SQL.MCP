@@ -38,9 +38,13 @@ docker compose down -v       # supprime aussi les données
 
 ## Configuration MCP
 
-- **VS Code** : prêt via `.vscode/mcp.json`.
+Deux serveurs MCP en lecture seule sont configurés :
+- `store-mysql-ro` (`stdio`) : requêtes SQL lecture seule sur Sakila.
+- `github-ro` (`http`, `https://api.githubcopilot.com/mcp/x/repos/readonly`) : accès GitHub distant limité au toolset `repos` en lecture seule (authentification OAuth dans VS Code).
+
+- **VS Code** : prêt via `.vscode/mcp.json` (cliquer sur **Start** au-dessus du serveur dans le fichier, puis autoriser l'OAuth GitHub).
 - **Claude Code** : prêt via `.mcp.json`.
-- **Antigravity** : ajouter l'entrée dans `~/.gemini/config/mcp_config.json` avec des chemins absolus :
+- **Antigravity** : ajouter les entrées dans `~/.gemini/config/mcp_config.json` (chemins absolus pour `store-mysql-ro`, et `"url"` pour `github-ro`) :
 
 ```json
 {
@@ -55,6 +59,9 @@ docker compose down -v       # supprime aussi les données
         "DB_RO_USER": "agent_ro",
         "DB_RO_PASS": "ro_pass"
       }
+    },
+    "github-ro": {
+      "url": "https://api.githubcopilot.com/mcp/x/repos/readonly"
     }
   }
 }

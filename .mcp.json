@@ -10,6 +10,10 @@
         "DB_RO_USER": "agent_ro",
         "DB_RO_PASS": "ro_pass"
       }
+    },
+    "github-ro": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/x/repos/readonly"
     }
   }
 }
