@@ -13,8 +13,8 @@ Lab léger exposant une base **MySQL 8.4 (Sakila)** sous Docker à un agent IA v
 │   ├── 02-sakila-data.sql   # Téléchargé par setup.sh
 │   └── 03-readonly.sql      # User agent_ro cloisonné (SELECT, SHOW VIEW, quotas)
 ├── mcp_mysql_ro.py          # Serveur MCP stdio (SDK mcp >= 2.0, MCPServer)
-├── sql_guard.py             # Garde-fou : analyse la grammaire SQL (sqlglot)
-├── tests/                   # Tests du garde-fou, sans base de données
+├── sql_guard.py             # Analyse la grammaire SQL (sqlglot) et refuse tout sauf la lecture
+├── tests/                   # Sans base de données, sauf test_mysql.py (sur demande)
 ├── requirements.txt         # mcp, pymysql, sqlglot
 ├── .mcp.json                # Config MCP (Claude Code)
 └── .vscode/
@@ -69,21 +69,28 @@ Deux serveurs MCP en lecture seule sont configurés :
 
 ## Sécurité (version durcie)
 
-L'outil MCP `query_ro(sql)` cumule plusieurs garde-fous :
+L'outil MCP `query_ro(sql)` cumule cinq contrôles :
 1. **Exposition réseau locale** : MySQL publié uniquement sur `127.0.0.1:3306`.
 2. **Analyse de la grammaire** (`sql_guard.py`) : la requête est transformée en arbre par `sqlglot`, puis jugée sur sa structure.
    - Accepté : une seule requête `SELECT` (y compris `WITH` et `UNION`), `SHOW`, `EXPLAIN` ou `DESCRIBE`.
    - Refusé : écriture même derrière `EXPLAIN ANALYZE`, `INTO`, `FOR UPDATE`, plusieurs requêtes, SQL illisible.
-   - Refusé aussi : les commentaires, car MySQL exécute le contenu de `/*! ... */`. Les indications `/*+ ... */` restent permises.
+   - Refusé aussi : les commentaires, car MySQL exécute le contenu de `/*! ... */`. Les indications `/*+ ... */` restent permises, sauf celles qui lèvent une limite : `MAX_EXECUTION_TIME`, `SET_VAR` et `RESOURCE_GROUP`. MySQL leur donne la priorité sur la session.
    - Le SQL exécuté est réécrit depuis l'arbre : ce qui est exécuté est ce qui a été examiné.
-3. **Limites d'exécution** : limite à 100 lignes, `read_timeout=3s`, `autocommit=True`.
-4. **Session SQL contrainte** : `SET SESSION TRANSACTION READ ONLY` et `SET SESSION max_execution_time = 3000` (3 s).
+3. **Limites de volume** : 100 lignes, écrites dans la requête (`LIMIT`), et 1 Mo de résultat, lu ligne à ligne.
+4. **Session SQL contrainte** : `SET SESSION TRANSACTION READ ONLY` et `SET SESSION max_execution_time = 3000`. MySQL arrête lui-même la requête après 3 s ; le client n'abandonne qu'après 5 s, si le serveur ne répond plus.
 5. **Compte MySQL cloisonné** : `agent_ro` révoqué de tout autre droit, limité à `SELECT, SHOW VIEW ON sakila.*`, avec quotas (`MAX_QUERIES_PER_HOUR 500`, `MAX_USER_CONNECTIONS 3`).
 
-Le garde-fou donne une erreur claire et rapide ; c'est le compte `agent_ro` qui garantit la lecture seule.
+L'analyse donne une erreur claire et rapide, que l'agent reçoit telle quelle ; c'est le compte `agent_ro` qui garantit la lecture seule. Une colonne binaire (image, géométrie) est rendue en hexadécimal : `0x00ff…`.
+
+Ce que ces contrôles ne font pas :
+- ils ne masquent aucune donnée : tout ce que `agent_ro` peut lire dans `sakila`, l'agent peut le lire ;
+- ils ne protègent pas d'un texte piégé stocké dans la base et lu par l'agent ;
+- `max_execution_time` ne s'applique qu'aux `SELECT` : `SHOW` et `DESCRIBE` n'ont que le délai du client.
 
 ```bash
-.venv/bin/pip install pytest && .venv/bin/python -m pytest
+.venv/bin/pip install pytest
+.venv/bin/python -m pytest                      # sans base
+RUN_MYSQL_TESTS=1 .venv/bin/python -m pytest    # avec la base du lab démarrée
 ```
 
 ---

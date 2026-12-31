@@ -89,3 +89,40 @@ def test_readme_query_keeps_its_optimizer_hint():
     query = next(q for q in re.findall(r"```sql\n(.*?)```", readme, re.S) if "JOIN_ORDER" in q)
     result = read_only_sql(query)
     assert "/*+ JOIN_ORDER(c, fc, i, r, p) INDEX(p fk_payment_rental) */" in result
+
+
+@pytest.mark.parametrize("hint", [
+    "MAX_EXECUTION_TIME(60000)",
+    "max_execution_time(60000)",
+    "INDEX(film idx_title) MAX_EXECUTION_TIME(60000)",
+    "SET_VAR(sort_buffer_size = 4000000000)",
+    "SET_VAR(sort_buffer_size = 16M) INDEX(film idx_title)",
+    "RESOURCE_GROUP(batch)",
+])
+def test_hint_that_lifts_a_limit_is_refused(hint):
+    """MySQL donne la priorité à l'indication sur la limite de 3 s posée par la session."""
+    with pytest.raises(ValueError, match="limite"):
+        read_only_sql(f"SELECT /*+ {hint} */ title FROM film")
+    with pytest.raises(ValueError, match="limite"):
+        read_only_sql(f"SELECT * FROM (SELECT /*+ {hint} */ title FROM film) AS f")
+
+
+@pytest.mark.parametrize(("sql", "expected"), [
+    ("SELECT title FROM film", "SELECT title FROM film LIMIT 100"),
+    ("SELECT title FROM film LIMIT 5", "SELECT title FROM film LIMIT 5"),
+    ("SELECT title FROM film LIMIT 5000", "SELECT title FROM film LIMIT 100"),
+    ("SELECT title FROM film LIMIT 10, 5000", "SELECT title FROM film LIMIT 100 OFFSET 10"),
+    ("SELECT 1 UNION ALL SELECT 2", "SELECT 1 UNION ALL SELECT 2 LIMIT 100"),
+    ("(SELECT 1) UNION ALL (SELECT 2)", "(SELECT 1) UNION ALL (SELECT 2) LIMIT 100"),
+    ("SELECT * FROM (SELECT * FROM film LIMIT 5000) AS f", "SELECT * FROM (SELECT * FROM film LIMIT 5000) AS f LIMIT 100"),
+    ("EXPLAIN SELECT * FROM film", "DESCRIBE SELECT * FROM film"),
+    ("SHOW TABLES", "SHOW TABLES"),
+])
+def test_row_limit_is_written_in_the_query(sql, expected):
+    """La base s'arrête d'elle-même : sans LIMIT, tout le résultat traverse le réseau."""
+    assert read_only_sql(sql, max_rows=100) == expected
+
+
+@pytest.mark.parametrize("sql", ["SHOW GRANTS", "SHOW GRANTS FOR CURRENT_USER"])
+def test_show_grants_stays_valid_sql(sql):
+    assert read_only_sql(sql) == "SHOW GRANTS"

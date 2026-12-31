@@ -1,4 +1,6 @@
 """Garde-fou de lecture seule, fondé sur la grammaire SQL et non sur des mots-clés."""
+import re
+
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
@@ -6,12 +8,15 @@ from sqlglot.tokens import TokenType
 
 DIALECT = "mysql"
 SIDE_EFFECTS = (exp.DML, exp.DDL, exp.Command, exp.Into, exp.Lock)
+# Ces indications l'emportent sur les limites de la session : durée, mémoire, priorité.
+LIMIT_LIFTING_HINTS = re.compile(r"\b(MAX_EXECUTION_TIME|SET_VAR|RESOURCE_GROUP)\b", re.IGNORECASE)
 
 
-def read_only_sql(sql: str) -> str:
+def read_only_sql(sql: str, max_rows: int | None = None) -> str:
     """Analyse la requête et renvoie le SQL à exécuter, ou lève ValueError.
 
     Le SQL renvoyé est réécrit depuis l'arbre : ce qui est exécuté est ce qui a été examiné.
+    Avec max_rows, un SELECT porte toujours un LIMIT, pour que la base s'arrête d'elle-même.
     """
     try:
         tokens = sqlglot.tokenize(sql, read=DIALECT)
@@ -29,7 +34,27 @@ def read_only_sql(sql: str) -> str:
     statement = statements[0]
     if not _is_read(statement) or statement.find(*SIDE_EFFECTS):
         raise ValueError("Lecture seule : SELECT, SHOW, EXPLAIN ou DESCRIBE, sans effet de bord.")
+    if any(LIMIT_LIFTING_HINTS.search(hint.sql(dialect=DIALECT)) for hint in statement.find_all(exp.Hint)):
+        raise ValueError("Indication refusée : elle lèverait une limite de durée ou de mémoire.")
+
+    if isinstance(statement, exp.Show) and statement.name == "GRANTS" and _is_current_user(statement):
+        return "SHOW GRANTS"  # sqlglot écrirait « SHOW GRANTS FOR », que MySQL refuse
+    if max_rows is not None and isinstance(statement, exp.Query):
+        _limit_rows(statement, max_rows)
     return statement.sql(dialect=DIALECT)
+
+
+def _limit_rows(query: exp.Query, max_rows: int) -> None:
+    limit = query.args.get("limit")
+    asked = limit.expression if isinstance(limit, exp.Limit) else None
+    if isinstance(asked, exp.Literal) and asked.is_int and int(asked.this) <= max_rows:
+        return
+    query.set("limit", exp.Limit(expression=exp.Literal.number(max_rows)))
+
+
+def _is_current_user(show: exp.Show) -> bool:
+    target = show.args.get("target")
+    return target is None or target.name.upper() == "CURRENT_USER"
 
 
 def _is_read(statement: exp.Expression) -> bool:
