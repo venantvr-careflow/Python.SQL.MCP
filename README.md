@@ -148,3 +148,7 @@ ANALYZE TABLE payment, rental;
 ALTER TABLE category ADD UNIQUE KEY uk_category_name (name);
 ALTER TABLE payment  ADD KEY idx_payment_rental_date_cust_amt (rental_id, payment_date, customer_id, amount);
 ```
+
+## Licence
+
+Copyright 2026 venantvr. Code sous licence [Apache 2.0](LICENSE).
